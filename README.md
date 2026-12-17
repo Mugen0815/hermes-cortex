@@ -60,6 +60,16 @@ cd ~/.hermes/plugins/cortex
 
 hermes plugins enable cortex
 hermes tools enable cortex
+hermes pm install
+```
+
+On Hermes 1.0, the package manager builds a generation with the enabled plugin's
+declared dependencies. Do not install into an old checkout `venv/` or edit the
+managed generation. Restart long-running processes after a generation switch.
+For older installations with a manually managed shared venv, use this instead
+of `hermes pm install`:
+
+```bash
 ./install.sh --with-hermes-venv --with-hermes-skills
 ```
 
@@ -416,12 +426,13 @@ loading until the runtime checkout is pulled.
 cd ~/.hermes/plugins/cortex
 git fetch origin --prune
 git pull --ff-only origin main
-./install.sh --with-hermes-venv --with-hermes-skills
+hermes pm install
 scripts/smoke-runtime-cortex-cli.sh
 ```
 
-After updating Hermes itself, rerun the Cortex installer and smoke test before
-restarting long-lived workers. The installer will stop before modifying the
+After updating Hermes itself, check that Cortex is still enabled and rerun the
+smoke test. On legacy shared-venv installs, use the installer from the Install
+section in place of `hermes pm install`. It will stop before modifying the
 shared Hermes venv when the Hermes update left incompatible requirements behind;
 do not resolve that by blindly syncing Cortex's complete lock into Hermes'
 environment.
@@ -436,6 +447,11 @@ code. Pure README/docs changes do not require a restart.
 
 Hermes caches tools per session. Start a new session or use `/reset`.
 
+Plugin selection is profile-specific. If `cortex` appears in both
+`plugins.enabled` and `plugins.disabled`, the latter wins. For each affected
+profile, check `hermes -p <profile> plugins show cortex` and ensure the plugin
+is discoverable before running `hermes -p <profile> plugins enable cortex`.
+
 Also check:
 
 ```bash
@@ -447,9 +463,14 @@ hermes cortex status
 ### Status reports broken Python dependencies or an unavailable embedding stack
 
 `hermes cortex status` imports Chroma and SentenceTransformers and runs a
-read-only dependency check. A non-zero exit means hybrid retrieval is not
-healthy even when the Chroma data directory exists and BM25 results still
-appear.
+read-only dependency check. On a pip-free Hermes PM generation, `uv pip check`
+can report a requirement that Hermes deliberately overrode. Cortex shows the
+report but accepts it only when Hermes accounts for **every** mismatch against
+that generation's lock. Missing verification data and unexpected conflicts still
+fail. Verify retrieval separately: `hermes cortex search "memory" --json`
+should include results with a non-null `vector_rank` on an embedded vault.
+
+For a legacy shared venv only:
 
 ```bash
 VENV="$HOME/.hermes/hermes-agent/venv"

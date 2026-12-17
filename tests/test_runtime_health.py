@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from cortex.runtime_health import embedding_stack_health, pip_check_health
 
@@ -151,3 +155,65 @@ def test_pip_check_health_finds_managed_environment_when_metadata_points_to_sour
 
     assert result.ok is True
     assert calls[0][0] == str(python)
+
+
+@pytest.mark.parametrize(
+    ("verdict", "expected_ok"),
+    [([], True), (["unexpected requirement"], False), (None, False)],
+    ids=["locked-overrides", "unrelated-mismatch", "truncated-report"],
+)
+def test_managed_uv_check_defers_to_the_active_generation_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: list[str] | None, expected_ok: bool
+) -> None:
+    generation = tmp_path / "generation"
+    venv = generation / "venv"
+    python = venv / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    marker = venv / "pyvenv.cfg"
+    marker.write_text("hermes-pm-built = true\n", encoding="utf-8")
+    lock = generation / "workspace" / "uv.lock"
+    lock.parent.mkdir()
+    lock.touch()
+    report = "Found 1 incompatibility\n"
+    mismatch = "The package `consumer` requires `lib==1`, but `2` is installed\n"
+    checked = []
+
+    def evaluate(output: str, selected_lock: Path):
+        checked.append((output, selected_lock))
+        return verdict
+
+    monkeypatch.setitem(
+        sys.modules, "pm.pip_check", SimpleNamespace(unexpected_incompatibilities=evaluate)
+    )
+
+    def run(command, **_kwargs):
+        if command[0] == str(python):
+            return subprocess.CompletedProcess(command, 1, "", "No module named pip")
+        assert command[:3] == ["uv", "pip", "check"]
+        assert command[-2:] == ["--python", str(python)]
+        return subprocess.CompletedProcess(command, 1, report, mismatch)
+
+    def check():
+        return pip_check_health(
+            run=run,
+            find_executable=lambda name: name,
+            distribution_for=lambda _: None,
+            search_paths=[str(venv)],
+        )
+
+    result = check()
+    assert result.ok is expected_ok
+    assert checked == [(report + "\n" + mismatch, lock)]
+    if expected_ok:
+        assert "locked overrides" in result.detail
+        assert mismatch.strip() in result.detail
+
+    # A nearby lock alone must not grant an exception to a plain interpreter.
+    marker.write_text("home = system\n", encoding="utf-8")
+    assert not check().ok
+    assert len(checked) == 1
+    marker.write_text("hermes-pm-built = true\n", encoding="utf-8")
+    lock.unlink()
+    assert not check().ok
+    assert len(checked) == 1

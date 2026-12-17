@@ -74,6 +74,25 @@ def embedding_stack_health(
     return HealthCheck(ok=True, detail="chromadb and sentence_transformers imports ok")
 
 
+def _hermes_pm_accounts_for_report(python: str, report: str) -> bool:
+    """Accept only overrides verified by Hermes against this generation's lock."""
+    # Resolving the interpreter symlink would lead to base Python, not the venv.
+    venv = Path(python).parent.parent
+    lock = venv.parent / "workspace" / "uv.lock"
+    try:
+        if not lock.is_file():
+            return False
+        config = (venv / "pyvenv.cfg").read_text(encoding="utf-8")
+        if "hermes-pm-built = true" not in config.splitlines():
+            return False
+        from pm.pip_check import unexpected_incompatibilities
+
+        # None means incomplete/unparseable output, not a clean report.
+        return unexpected_incompatibilities(report, lock) == []
+    except (ImportError, OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def pip_check_health(
     *,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
@@ -100,7 +119,8 @@ def pip_check_health(
         if uv:
             try:
                 result = run(
-                    [uv, "pip", "check", "--python", active_python],
+                    [uv, "pip", "check", "--no-config", "--color", "never",
+                     "--python", active_python],
                     capture_output=True,
                     text=True,
                     timeout=30,
@@ -108,6 +128,11 @@ def pip_check_health(
                 )
             except (OSError, subprocess.SubprocessError) as exc:
                 return HealthCheck(ok=False, detail=f"{type(exc).__name__}: {exc}")
+            report = (result.stdout or "") + "\n" + (result.stderr or "")
+            if result.returncode == 1 and _hermes_pm_accounts_for_report(active_python, report):
+                return HealthCheck(
+                    ok=True, detail=f"Hermes PM locked overrides only: {_one_line(report)}"
+                )
 
     detail = _one_line(result.stdout or result.stderr)
     if not detail:

@@ -147,4 +147,4 @@ def test_plugin_manifest_bounds_the_verified_hermes_compatibility_line() -> None
     manifest_path = Path(__file__).parents[1] / "plugin.yaml"
     manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
 
-    assert manifest["requires_hermes"] == ">=0.17,<0.22"
+    assert manifest["requires_hermes"] == ">=0.17,<1.1"

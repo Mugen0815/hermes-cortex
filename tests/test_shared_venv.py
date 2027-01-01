@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from packaging.specifiers import SpecifierSet
 
 from cortex import shared_venv
 from cortex.runtime_health import HealthCheck
@@ -147,4 +148,10 @@ def test_plugin_manifest_bounds_the_verified_hermes_compatibility_line() -> None
     manifest_path = Path(__file__).parents[1] / "plugin.yaml"
     manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
 
-    assert manifest["requires_hermes"] == ">=0.17,<1.1"
+    supported = SpecifierSet(manifest["requires_hermes"])
+    assert "0.16.9" not in supported
+    assert "0.17.0" in supported
+    assert "1.0.0" in supported
+    assert "1.1.0" in supported
+    assert "1.1.3" in supported
+    assert "1.2.0" not in supported

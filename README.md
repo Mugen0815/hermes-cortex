@@ -63,9 +63,10 @@ hermes tools enable cortex
 hermes pm install
 ```
 
-On Hermes 1.0, the package manager builds a generation with the enabled plugin's
-declared dependencies. Do not install into an old checkout `venv/` or edit the
-managed generation. Restart long-running processes after a generation switch.
+Cortex supports Hermes `>=0.17,<1.2`. On Hermes 1.0 and 1.1, the package manager
+builds a generation with the enabled plugin's declared dependencies.
+Do not install into an old checkout `venv/` or edit the managed generation.
+Restart long-running processes after a generation switch.
 For older installations with a manually managed shared venv, use this instead
 of `hermes pm install`:
 
